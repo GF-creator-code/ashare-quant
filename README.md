@@ -56,7 +56,7 @@ quant/factors + quant/data  (因子与数据服务层, 唯一实现)
 
 - **audit_profitability.py** — 通过服务层接口审计模型盈利能力: 生产模型逐调仓日 out-of-time 打分, Top5/10/20 三档 + 等权基准, 93s 完成
 - **run_backtest.py** — 正式回测 (真实模型信号 Top10 等权, 5 日调仓, T+1 开盘成交, 训练标签 purge)
-- **tests/** — 185+ pytest (账本不变量, CV 日期隔离, 因子 schema, 回测引擎, 校准, CLI smoke)
+- **tests/** — 190+ pytest (账本不变量, CV 日期隔离, 因子 schema, 回测引擎, 校准, CLI smoke; 数据缓存缺失时 CLI smoke 自动 skip)
 
 ## Quick Start / 快速开始
 
@@ -71,7 +71,7 @@ quant/factors + quant/data  (因子与数据服务层, 唯一实现)
 ```bash
 # 1. Clone and enter project
 git clone <repo-url>
-cd quant-trading-system
+cd ashare-quant
 
 # 2. Create virtual environment
 python -m venv .venv
@@ -103,7 +103,7 @@ python menu.py
 # Or step by step:
 python data_engine.py --update          # 1. Update data
 python p0_realtime_screener.py --top 20  # 2. Screen stocks
-python scripts/analyze_realtime.py      # 2b. Holdings rank + buyability
+python scripts/analyze_realtime.py      # 2b. Holdings rank + buyability (任意目录可跑; 无账本时 --cash 指定现金)
 python p1_factor_anchor.py <CODE> --inject  # 3. Factor anchor
 python p7_daily_decision.py             # 4. Full daily decision
 python p5_live_monitor.py --interval 60  # 5. Live monitor
@@ -124,7 +124,7 @@ cd frontend && npm install && npm run dev
 
 ```bash
 pip install pytest
-pytest tests/ -q          # 185+ tests: ledger invariants, CV date isolation,
+pytest tests/ -q          # 190+ tests: ledger invariants, CV date isolation,
                           # factor schema, backtest engine, calibration, CLI smoke
 ```
 
@@ -156,7 +156,7 @@ See `.env.example` for all supported providers and their API key formats.
 | `p0_realtime_screener.py` | Realtime screening: 47-feature model scoring → Top N |
 | `signal_tracker.py` | Daily Top-N signal logging + 5-day outcome settlement |
 | `p1_factor_anchor.py` | Factor report + TradingAgents context injection |
-| `p2_risk_manager.py` | Risk control: stop-loss, ATR trailing, circuit breaker, Kelly sizing |
+| `p2_risk_manager.py` | Risk control: stop-loss, ATR trailing, circuit breaker, Kelly sizing; `--mark-from-cache` 离线估值兜底 |
 | `p3_forward_validator.py` | Forward-window validation with bootstrap IC |
 | `p4_pipeline.py` | Tiered screening pipeline + cost estimation |
 | `p5_live_monitor.py` | Intraday monitoring + risk alerts |

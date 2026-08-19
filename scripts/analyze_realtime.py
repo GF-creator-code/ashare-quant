@@ -1,25 +1,48 @@
 # -*- coding: utf-8 -*-
 """持仓排名 + 可买性清单 (标准盘中/收盘流程第 5 步)
 
-用法: python scripts/analyze_realtime.py   (在项目根目录下运行)
+用法: python scripts/analyze_realtime.py   (任意目录下均可运行)
+     python scripts/analyze_realtime.py --cash 50000   # 无账本时指定现金
 - 持仓估值: 现金 + 持仓市值 + 权益 + 单票 30% 上限
 - 持仓在股票池中的排名 (p0 模型分数)
 - Top 可买性: 一手金额 ≤ 现金、≤ 单票 30% 上限、非已持仓
+
+账本 p2_portfolio_state.json 为私有文件不随仓库分发; 缺失时持仓部分
+跳过, 现金取 --cash (默认 100000), 并在输出中明确标注。
 """
+import argparse
 import json
 import sys
+from pathlib import Path
 
 import pandas as pd
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 from p0_realtime_screener import screen_from_cache
 
-with open("p2_portfolio_state.json", encoding="utf-8") as f:
-    state = json.load(f)
-cash = state["cash_available"]
-lots = state["lots"]
+parser = argparse.ArgumentParser(description="持仓排名 + 可买性清单")
+parser.add_argument("--cash", type=float, default=100000.0,
+                    help="账本缺失时使用的现金 (默认 100000)")
+args = parser.parse_args()
 
-df = pd.read_parquet("data_cache/csi300_daily.parquet")
+ledger_path = ROOT / "p2_portfolio_state.json"
+if ledger_path.exists():
+    with open(ledger_path, encoding="utf-8") as f:
+        state = json.load(f)
+    cash = state["cash_available"]
+    lots = state["lots"]
+else:
+    print(f"[注] 未找到 {ledger_path.name} (私有账本, 不随仓库分发); "
+          f"现金按 --cash = {args.cash:.0f}, 持仓为空\n")
+    cash = args.cash
+    lots = {}
+
+parquet_path = ROOT / "data_cache" / "csi300_daily.parquet"
+if not parquet_path.exists():
+    print(f"[!] 缺少 {parquet_path}\n    请先运行: python data_engine.py --build")
+    sys.exit(1)
+df = pd.read_parquet(parquet_path)
 df["date"] = pd.to_datetime(df["date"])
 latest = df["date"].max()
 today = df[df["date"] == latest]
@@ -46,13 +69,14 @@ print(f"单票上限 30% = {cap:.2f}  现金买力 = {cash:.2f}")
 res = screen_from_cache(top_n=300)
 res = res.sort_values("score", ascending=False).reset_index()
 res["rank"] = range(1, len(res) + 1)
-print("\n持仓在 300 池中的位置:")
-for code in lots:
-    row = res[res["code"].astype(str) == str(code)]
-    if len(row):
-        r = row.iloc[0]
-        print(f"  {code} : #{int(r['rank'])}  score {r['score']:+.4f}  "
-              f"RSI {r.get('rsi_14', float('nan'))}  5dRet {r.get('mom_5d', float('nan')):+.2%}")
+if lots:
+    print("\n持仓在 300 池中的位置:")
+    for code in lots:
+        row = res[res["code"].astype(str) == str(code)]
+        if len(row):
+            r = row.iloc[0]
+            print(f"  {code} : #{int(r['rank'])}  score {r['score']:+.4f}  "
+                  f"RSI {r.get('rsi_14', float('nan'))}  5dRet {r.get('mom_5d', float('nan')):+.2%}")
 
 held = set(lots.keys())
 print(f"\nTop 可买性 (一手=100股, 688为200股, 限额 {cap:.0f}, 仅正分数):")

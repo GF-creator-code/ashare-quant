@@ -13,6 +13,8 @@ P2: 量化风控层
   python p2_risk_manager.py --check           # 检查所有持仓风控状态
   python p2_risk_manager.py --add 000002 3.50 1000  # 新增持仓(代码 成本 股数)
   python p2_risk_manager.py --update          # 更新市价并检查风控
+  python p2_risk_manager.py --mark-from-cache # 离线估值: 用 data_cache 最新收盘价
+                                              #   标记 (行情接口挂起时的兜底)
   python p2_risk_manager.py --portfolio 100000 # 设置总资金
 """
 
@@ -757,22 +759,59 @@ class RiskManager:
             print(f"  [!] {code} 所有数据接口(东方财富×2 + 新浪)均失败")
         return price, atr
 
-    def update_all(self):
-        """Update all positions with current market prices."""
+    def _read_cache_closes(self) -> dict:
+        """Read latest close + ATR(14) per code from data_cache (offline)."""
+        path = os.path.join(SCRIPT_DIR, "data_cache", "csi300_daily.parquet")
+        if not os.path.exists(path):
+            print("[!] 缺少 data_cache/csi300_daily.parquet, "
+                  "请先运行 python data_engine.py --build 或 --update")
+            return {}
+        df = pd.read_parquet(path)
+        df["code"] = df["code"].astype(str)
+        latest = str(df["date"].max())[:10]
+        print(f"[离线模式] mark 价来源: data_cache 最新 bar {latest} "
+              f"(请确认该日期即你要标记的收盘日)")
+        out = {}
+        for code, sub in df.groupby("code"):
+            sub = sub.sort_values("date")
+            c = sub["close"].astype(float)
+            h = sub["high"].astype(float)
+            l = sub["low"].astype(float)
+            tr = pd.concat([h - l, (h - c.shift()).abs(),
+                            (l - c.shift()).abs()], axis=1).max(axis=1)
+            out[code] = (float(c.iloc[-1]), float(tr.iloc[-14:].mean()))
+        return out
+
+    def update_all(self, offline_cache: bool = False):
+        """Update all positions with current market prices.
+
+        offline_cache=True 时不碰网络, 用 data_cache 最新收盘价标记,
+        作为行情接口 (东财/新浪) 挂起时的兜底。
+        """
         if not self.state.positions:
             print("当前无持仓")
             return
 
+        cache_prices = self._read_cache_closes() if offline_cache else None
+
         print(f"\n{'='*70}")
-        print(f"风控检查  —  {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+        print(f"风控检查  —  {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+              + ("  [离线]" if offline_cache else ""))
         print(f"熔断状态: {'🔴 熔断中' if self.state.circuit_breaker else '🟢 正常'}")
         print(f"{'='*70}")
 
         alerts = []
         for code, pos in list(self.state.positions.items()):
-            price, atr = self.fetch_price_and_atr(code)
-            if price is None:
-                continue
+            if offline_cache:
+                got = cache_prices.get(code)
+                if got is None:
+                    print(f"  [!] {code} 缓存中无数据, 跳过")
+                    continue
+                price, atr = got
+            else:
+                price, atr = self.fetch_price_and_atr(code)
+                if price is None:
+                    continue
 
             try:
                 self.ledger.set_mark(code, price)
@@ -1190,6 +1229,8 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true", help="检查所有持仓风控")
     parser.add_argument("--status", action="store_true", help="显示风控状态")
     parser.add_argument("--update", action="store_true", help="更新市价并检查")
+    parser.add_argument("--mark-from-cache", action="store_true",
+                        help="离线估值: 用 data_cache 最新收盘价标记 (行情接口挂起兜底)")
     parser.add_argument("--portfolio", type=float, help="设置总资金")
     parser.add_argument("--add", nargs=3, metavar=("CODE", "PRICE", "SHARES"),
                         help="新增持仓: CODE PRICE SHARES")
@@ -1272,6 +1313,8 @@ if __name__ == "__main__":
         rm.add_position(code, float(price), int(shares), args.name)
     elif args.update:
         rm.update_all()
+    elif args.mark_from_cache:
+        rm.update_all(offline_cache=True)
     elif args.check:
         rm.update_all()
     elif args.status:

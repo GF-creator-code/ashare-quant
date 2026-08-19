@@ -58,6 +58,7 @@ python signal_tracker.py --report         # 胜率/超额收益报告
 
 - **午间休市 11:30–13:00** 腾讯接口不稳定（`RemoteDisconnected`）→ 等待恢复后重试，如实汇报。
 - `p2_risk_manager --check` 的 mark 价可能过期 → 用实时腾讯报价做真实估值；发现过期 mark 时用实时价 set_mark 后再保存。
+- `p2_risk_manager --check/--update` 的联网行情（东财/新浪）可能长时间挂起 → 先 `data_engine.py --update` 补齐当日 bar，再 `python p2_risk_manager.py --mark-from-cache` 用缓存收盘价离线标记（与联网路径同一套止损/回撤/保存逻辑）。
 - `cmd | tail` 会缓冲 → 输出重定向到文件再读尾部；长命令放后台并监控任务输出。
 - 长时训练（如 47 特征面板训练）可能挂起 → 训练服务使用 `fetch_missing=False` 跳过资金流拉取。
 - 账本有陈旧写入检测和跨进程锁：出现 `portfolio state changed since it was loaded` 时必须重新加载后再登记，禁止覆盖。
