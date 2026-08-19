@@ -1,10 +1,16 @@
-"""Quant v4.0 — 盘中实时买入筛选 (2026-07-31)"""
+"""Quant v4.0 — 盘中实时买入筛选"""
 import sys, warnings, os, time, json
+from pathlib import Path
 warnings.filterwarnings('ignore')
-sys.path.insert(0, '.')
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
 import _proxy_bypass
+from discipline_config import load_discipline
 import pandas as pd, numpy as np
 from datetime import datetime
+
+D = load_discipline()
+CM, IN = D["common"], D["intraday"]
 
 T0 = time.time()
 NOW = datetime.now()
@@ -62,7 +68,7 @@ except Exception as e:
 
 # ── 2. 加载历史+合并今日 ──
 print('[2/4] 合并历史+今日数据...')
-df = pd.read_parquet('data_cache/csi300_daily.parquet')
+df = pd.read_parquet(ROOT / 'data_cache' / 'csi300_daily.parquet')
 df['date'] = pd.to_datetime(df['date'])
 
 today_str = NOW.strftime('%Y-%m-%d')
@@ -131,9 +137,10 @@ for code in feats_z.index:
     trend_z = row.get('trend_10d', 0)
     dist = (high20 - close) / high20 * 100
 
-    # Stricter real-time filters
-    if (z > 0.15 and rsi_z < 2.0 and mom20_z > -2.0 and 
-        dist > 2 and volr10_z > -2.0 and chg < 5.0):
+    # Stricter real-time filters (参数来自 discipline.json / 内置默认)
+    if (z > IN["z_min"] and rsi_z < IN["rsi_z_max"] and
+            mom20_z > IN["mom20_z_min"] and dist > IN["dist_min"] and
+            volr10_z > IN["volr10_z_min"] and chg < IN["chg_max"]):
         
         score = (z * 0.30 + mom20_z * 0.20 + trend_z * 0.15 + 
                 adx_z * 0.10 + mdd_z * 0.10 - rsi_z * 0.10 - bb_z * 0.05)
@@ -205,15 +212,15 @@ if candidates:
     
     print(f'\n  多空: {strong}↑↑ {mild}↑ {neut}~ {weak}↓ {vweak}↓↓ | z={composite[code]:+.3f}')
     
-    # Today-specific buy zone
-    buy = round(c * 0.985, 2)
-    stop = round(c * 0.920, 2)
-    target = round(c * 1.100, 2)
-    
+    # Today-specific buy zone (参数来自 discipline.json / 内置默认)
+    buy = round(c * (1 + IN["buy_pct"]), 2)
+    stop = round(c * (1 - CM["hard_stop_pct"]), 2)
+    target = round(c * (1 + IN["target_pct"]), 2)
+
     print(f'\n  操作建议 (今日盘中):')
-    print(f'    现价: {c:.2f}  |  建议买入: <= {buy:.2f} (-1.5%)')
-    print(f'    止损: {stop:.2f} (-8%)  |  目标: {target:.2f} (+10%)')
-    print(f'    仓位: 10-15%')
+    print(f'    现价: {c:.2f}  |  建议买入: <= {buy:.2f} ({IN["buy_pct"]:.1%})')
+    print(f'    止损: {stop:.2f} (-{CM["hard_stop_pct"]:.0%})  |  目标: {target:.2f} (+{IN["target_pct"]:.0%})')
+    print(f'    仓位: {CM["position_pct"][0]:.0%}-{CM["position_pct"][1]:.0%}')
     
     # Also show #2 and #3
     if len(candidates) >= 3:

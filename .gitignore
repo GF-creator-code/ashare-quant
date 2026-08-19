@@ -18,6 +18,8 @@ data_cache/signal_tracker.json
 .env
 *.env.local
 .env.*.local
+# 个人策略/纪律参数定制 (模板见 discipline.example.json)
+/discipline.json
 
 # =============================================================================
 # 数据缓存与模型产物（体积大，首次运行时生成）

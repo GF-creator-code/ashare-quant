@@ -1,5 +1,7 @@
 # A-Share Quantitative Trading System (A股量化交易系统 v4.0)
 
+![CI](https://github.com/GF-creator-code/ashare-quant/actions/workflows/ci.yml/badge.svg)
+
 A modular quantitative trading pipeline for Chinese A-share stocks: factor-based screening → multi-agent LLM analysis → risk-managed execution.
 
 ---
@@ -88,6 +90,10 @@ cp .env.example .env
 # 5. Configure TradingAgents
 cp .env.example TradingAgents-main/.env
 # Edit TradingAgents-main/.env similarly
+
+# 5b. (Optional) Customize strategy / discipline parameters
+cp discipline.example.json discipline.json
+# Edit discipline.json: stop-loss, buy zones, filter thresholds, position sizing
 
 # 6. First run: build data cache and train model
 python data_engine.py --build     # 30-60 min, one time only

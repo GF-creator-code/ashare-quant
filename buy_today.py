@@ -1,10 +1,16 @@
 """Quant v4.0 — 今日买入智能筛选"""
 import sys, warnings, os, time, json
+from pathlib import Path
 warnings.filterwarnings('ignore')
-sys.path.insert(0, '.')
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
 import _proxy_bypass
+from discipline_config import load_discipline
 import pandas as pd, numpy as np
 from datetime import datetime
+
+D = load_discipline()
+CM, DL = D["common"], D["daily"]
 
 t0 = time.time()
 print('=' * 60)
@@ -13,7 +19,7 @@ print('=' * 60)
 
 # 1. Update data
 from data_engine import fetch_single_stock
-df = pd.read_parquet('data_cache/csi300_daily.parquet')
+df = pd.read_parquet(ROOT / 'data_cache' / 'csi300_daily.parquet')
 df['date'] = pd.to_datetime(df['date'])
 end_date = datetime.now().strftime('%Y%m%d')
 latest_per_code = df.groupby('code')['date'].max()
@@ -36,7 +42,7 @@ for i, code in enumerate(need_upd):
         time.sleep(0.12)
 if upd > 0:
     df = df.drop_duplicates(subset=['code', 'date'])
-    df.to_parquet('data_cache/csi300_daily.parquet', index=False)
+    df.to_parquet(ROOT / 'data_cache' / 'csi300_daily.parquet', index=False)
 print(f'  OK: {upd}更新/{fail}失败, {time.time()-t0:.0f}s')
 
 # 2. Factors
@@ -65,7 +71,7 @@ print(f'  {len(feats_z)}只 x {feats_z.shape[1]}因子, {time.time()-t0:.0f}s')
 # 3. Smart filter
 print('[3/4] 智能筛选...')
 try:
-    with open('data_cache/csi300_meta.json') as f:
+    with open(ROOT / 'data_cache' / 'csi300_meta.json') as f:
         stock_names = json.load(f).get('names', {})
 except:
     stock_names = {}
@@ -86,7 +92,9 @@ for code in feats_z.index:
     bb_z = row.get('bb_pct_b', 0)
     dist = (high20 - close) / high20 * 100
 
-    if z > 0.2 and rsi_z < 2.0 and mom20_z > -2.0 and dist > 3 and volr10_z > -2.0:
+    if (z > DL["z_min"] and rsi_z < DL["rsi_z_max"] and
+            mom20_z > DL["mom20_z_min"] and dist > DL["dist_min"] and
+            volr10_z > DL["volr10_z_min"]):
         score = z * 0.35 + mom20_z * 0.25 - rsi_z * 0.15 + mdd_z * 0.15 - bb_z * 0.10
         candidates.append({
             'code': code, 'name': stock_names.get(code, ''),
@@ -159,18 +167,17 @@ vweak = int((row < -1.0).sum())
 print(f'\n  多空分解: {strong}极强 {mild}偏强 {neut}中性 {weak}偏弱 {vweak}极弱')
 print(f'  综合z-score: {composite[code]:+.3f}')
 
-# Buy zone
-atr_est = c * 0.025
-buy_lo = round(c * 0.970, 2)
-buy_hi = round(c * 0.990, 2)
-stop = round(c * 0.920, 2)
-target = round(c * 1.120, 2)
+# Buy zone (参数来自 discipline.json / 内置默认)
+buy_lo = round(c * (1 + DL["buy_lo"]), 2)
+buy_hi = round(c * (1 + DL["buy_hi"]), 2)
+stop = round(c * (1 - CM["hard_stop_pct"]), 2)
+target = round(c * (1 + DL["target_pct"]), 2)
 
 print(f'\n  操作参考:')
-print(f'    买入区间: {buy_lo:.2f} ~ {buy_hi:.2f} (-1% ~ -3%)')
-print(f'    止损:      {stop:.2f} (-8%)')
-print(f'    目标:      {target:.2f} (+12%)')
-print(f'    仓位:      10-15% (1.0-1.5万)')
+print(f'    买入区间: {buy_lo:.2f} ~ {buy_hi:.2f} ({DL["buy_hi"]:.0%} ~ {DL["buy_lo"]:.0%})')
+print(f'    止损:      {stop:.2f} (-{CM["hard_stop_pct"]:.0%})')
+print(f'    目标:      {target:.2f} (+{DL["target_pct"]:.0%})')
+print(f'    仓位:      {CM["position_pct"][0]:.0%}-{CM["position_pct"][1]:.0%}')
 
 elapsed = time.time() - t0
 print(f'\n{"="*60}')

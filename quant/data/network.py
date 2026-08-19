@@ -14,6 +14,9 @@ Windows 系统代理 (通常是 ``127.0.0.1:7890``) 会重置新浪行情连接
 - 不做任何 ``requests.Session`` monkey-patch，避免全局副作用；
 - 不设置 ``NO_PROXY=*``，同一进程内其它外呼 (如 backend 的 LLM 接口)
   仍然走系统代理；
+- 设置全局 socket 默认超时 (``SOCKET_TIMEOUT_SECONDS``)：行情接口
+  挂起 (长时间无任何数据返回) 时让阻塞调用在有限时间内抛异常，
+  上层 try/except 得以落到备选接口，而不是无限挂死；
 - ``apply_no_proxy()`` 幂等，重复调用安全，可在任何数据客户端模块
   导入早期调用。
 """
@@ -21,6 +24,12 @@ Windows 系统代理 (通常是 ``127.0.0.1:7890``) 会重置新浪行情连接
 from __future__ import annotations
 
 import os
+import socket
+
+# 单次 socket 操作 (connect/recv/send) 超时秒数。只约束"连续 N 秒
+# 无数据"，不约束总下载时长，因此不会误杀合法但慢的全市场大包下载
+# (如 stock_zh_a_spot)。
+SOCKET_TIMEOUT_SECONDS = 30.0
 
 # A 股行情数据主机 (akshare 常用数据源)。域名匹配规则:
 # 条目 "eastmoney.com" 同时匹配该域名及其子域 (endswith('.eastmoney.com'))。
@@ -52,3 +61,4 @@ def apply_no_proxy() -> None:
     merged = ",".join(sorted(entries))
     os.environ["NO_PROXY"] = merged
     os.environ["no_proxy"] = merged
+    socket.setdefaulttimeout(SOCKET_TIMEOUT_SECONDS)
