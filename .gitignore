@@ -24,7 +24,8 @@ data_cache/signal_tracker.json
 # =============================================================================
 data_cache/
 p4_cache/
-models/
+# 仅顶层模型产物目录 (quant/models 是源码, 不能忽略)
+/models/
 *.pkl
 *.joblib
 catboost_info/
