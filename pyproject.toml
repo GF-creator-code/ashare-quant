@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quant"
+version = "4.0.0"
+description = "A-share quantitative trading and analysis system"
+requires-python = ">=3.10"
+dependencies = [
+    "akshare>=1.18.0",
+    "joblib>=1.4.0",
+    "lightgbm>=4.5.0",
+    "numpy>=1.26.0",
+    "pandas>=2.3.0",
+    "pyarrow>=15.0.0",
+    "python-dateutil>=2.9.0",
+    "python-dotenv>=1.0.0",
+    "pytz>=2025.0",
+    "requests>=2.32.0",
+    "scikit-learn>=1.5.0",
+    "scipy>=1.14.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.8",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["quant*"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = "-ra --strict-markers"
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "unit: fast isolated unit tests",
+    "integration: tests requiring external services",
+    "smoke: quick sanity-check tests",
+]
